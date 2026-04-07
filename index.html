@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GM Domains Quiz</title>
+<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.5/dist/cdn.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --card: #232342;
+    --accent: #e94560;
+    --text: #eaeaea;
+    --muted: #9a9ab0;
+    --border: #3a3a5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  .container {
+    width: 100%;
+    max-width: 720px;
+    background: var(--card);
+    border-radius: 12px;
+    padding: 2rem;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  }
+  h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
+  .progress {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.3s ease;
+  }
+  .question {
+    font-size: 1.15rem;
+    margin-bottom: 1rem;
+    line-height: 1.5;
+  }
+  .hint {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-bottom: 1rem;
+  }
+  .answers {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.5rem;
+  }
+  .answer {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.5rem;
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    transition: border-color 0.2s, transform 0.1s;
+    user-select: none;
+  }
+  .answer:hover { border-color: var(--accent); }
+  .answer:active { cursor: grabbing; }
+  .answer.sortable-ghost { opacity: 0.4; }
+  .rank {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    flex-shrink: 0;
+  }
+  .answer-text { flex: 1; font-size: 0.95rem; }
+  .controls {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 0.75rem 1.5rem;
+    border-radius: 8px;
+    font-size: 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    transition: opacity 0.2s;
+  }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.secondary { background: var(--border); }
+  .results h2 { margin-top: 0; }
+  .scores {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
+  .score-item {
+    background: var(--bg);
+    padding: 0.75rem;
+    border-radius: 6px;
+    text-align: center;
+  }
+  .score-item .label { color: var(--muted); font-size: 0.8rem; }
+  .score-item .value { font-size: 1.4rem; font-weight: bold; color: var(--accent); }
+  canvas { max-width: 100%; }
+</style>
+</head>
+<body>
+<div class="container" x-data="quiz()">
+
+  <template x-if="!finished">
+    <div>
+      <h1>GM Domains Quiz</h1>
+      <div class="progress">
+        <div class="progress-bar" :style="`width: ${((index)/questions.length)*100}%`"></div>
+      </div>
+      <div class="question">
+        <strong x-text="`Q${index+1}/${questions.length}.`"></strong>
+        <span x-text="questions[index].q"></span>
+      </div>
+      <div class="hint">Drag to rank from most like you (top) to least like you (bottom).</div>
+      <ul class="answers" x-ref="list"></ul>
+      <div class="controls">
+        <button class="secondary" @click="prev()" :disabled="index===0">Back</button>
+        <button @click="next()" x-text="index === questions.length-1 ? 'See Results' : 'Next'"></button>
+      </div>
+    </div>
+  </template>
+
+  <template x-if="finished">
+    <div class="results">
+      <h1>Your GM Domain Profile</h1>
+      <canvas x-ref="chart"></canvas>
+      <div class="scores">
+        <template x-for="d in domains" :key="d">
+          <div class="score-item">
+            <div class="label"><span x-text="emojis[d]"></span> <span x-text="d"></span></div>
+            <div class="value" x-text="scores[d]"></div>
+          </div>
+        </template>
+      </div>
+      <div class="controls" style="margin-top:1.5rem;">
+        <button class="secondary" @click="restart()">Start Over</button>
+      </div>
+    </div>
+  </template>
+</div>
+
+<script>
+function quiz() {
+  return {
+    domains: ['Engineer', 'Freeform', 'Simulationist', 'Procedural', 'Storyteller'],
+    emojis: {
+      Engineer: '⚙️',
+      Freeform: '🎭',
+      Simulationist: '🌍',
+      Procedural: '🎲',
+      Storyteller: '📖'
+    },
+    questions: [
+      { q: "When prepping a session, what comes first?", a: {
+        Engineer: "Designing balanced encounters with clear mechanical challenges.",
+        Freeform: "A loose vibe and a few NPCs—I'll improvise the rest.",
+        Simulationist: "Mapping the world's logic so events unfold believably.",
+        Procedural: "Random tables, generators, and structured prep tools.",
+        Storyteller: "A compelling narrative arc with emotional beats."
+      }},
+      { q: "A player tries something the rules don't cover. You...", a: {
+        Engineer: "Invent a fair sub-system on the spot using existing math.",
+        Freeform: "Say 'sure, roll something' and move on.",
+        Simulationist: "Reason from how the world works and adjudicate accordingly.",
+        Procedural: "Consult a relevant table or oracle to determine the outcome.",
+        Storyteller: "Allow whatever serves the story best."
+      }},
+      { q: "Your favorite kind of session is one where...", a: {
+        Engineer: "Players cleverly exploit the game's systems.",
+        Freeform: "Everyone is laughing and surprising each other.",
+        Simulationist: "The world feels real and consequences matter.",
+        Procedural: "The dice and tables generate something unexpected.",
+        Storyteller: "A character has a powerful emotional moment."
+      }},
+      { q: "How do you handle character death?", a: {
+        Engineer: "If the math says they died, they died.",
+        Freeform: "Whatever feels right in the moment.",
+        Simulationist: "Death is real if the situation logically warrants it.",
+        Procedural: "Roll on the death/injury table.",
+        Storyteller: "Only if it serves the narrative arc."
+      }},
+      { q: "Which sounds most appealing as a GM tool?", a: {
+        Engineer: "An encounter-balancer spreadsheet.",
+        Freeform: "A blank notebook.",
+        Simulationist: "A detailed wiki of world lore and physics.",
+        Procedural: "A massive book of random tables.",
+        Storyteller: "A list of story beats and character arcs."
+      }},
+      { q: "An NPC's reaction to the players is decided by...", a: {
+        Engineer: "A reaction roll modified by Charisma.",
+        Freeform: "Whatever feels true in the moment.",
+        Simulationist: "Their personality, history, and current situation.",
+        Procedural: "A reaction table I rolled on.",
+        Storyteller: "Whatever pushes the story forward."
+      }},
+      { q: "How important are rules to your games?", a: {
+        Engineer: "Critical—the rules ARE the game.",
+        Freeform: "Minimal—they get in the way.",
+        Simulationist: "Important when they model reality well.",
+        Procedural: "I love clear procedures and structured turns.",
+        Storyteller: "Useful as long as they don't disrupt the story."
+      }},
+      { q: "You're stuck for an idea mid-session. You...", a: {
+        Engineer: "Pull up a stat block and build a tactical situation.",
+        Freeform: "Throw out something weird and see what sticks.",
+        Simulationist: "Ask: what would logically be happening here right now?",
+        Procedural: "Roll on an oracle or random encounter table.",
+        Storyteller: "Introduce a complication that ties to a character's backstory."
+      }},
+      { q: "What kind of map do you prefer?", a: {
+        Engineer: "Tactical battle grid with measured distances.",
+        Freeform: "Sketches on a napkin—or none at all.",
+        Simulationist: "Detailed hex maps with terrain and ecology.",
+        Procedural: "A pointcrawl with numbered locations to roll on.",
+        Storyteller: "An evocative illustration of key dramatic locations."
+      }},
+      { q: "A player asks 'what do I see?' You...", a: {
+        Engineer: "List things relevant to combat positioning.",
+        Freeform: "Riff something atmospheric and quick.",
+        Simulationist: "Describe what's actually there given the world's logic.",
+        Procedural: "Check my prepped room key and read it out.",
+        Storyteller: "Highlight details that foreshadow upcoming story beats."
+      }},
+      { q: "Loot and rewards should be...", a: {
+        Engineer: "Mechanically interesting and balanced for the level.",
+        Freeform: "Fun stuff I make up on the fly.",
+        Simulationist: "Whatever the inhabitants would plausibly own.",
+        Procedural: "Rolled on a treasure table.",
+        Storyteller: "Meaningful items tied to characters or themes."
+      }},
+      { q: "Your dream campaign is...", a: {
+        Engineer: "A tightly tuned dungeon crawl with clever puzzles.",
+        Freeform: "An open sandbox where anything can happen.",
+        Simulationist: "A living world the players explore and affect.",
+        Procedural: "A hexcrawl driven by random encounters and events.",
+        Storyteller: "An epic saga with deep character arcs."
+      }},
+      { q: "When players go off the rails, you...", a: {
+        Engineer: "Re-skin the encounters you prepped to fit.",
+        Freeform: "Embrace it—improvising is the best part.",
+        Simulationist: "Let the world react naturally to their choices.",
+        Procedural: "Generate new content with your tables.",
+        Storyteller: "Steer them gently back to the story threads."
+      }},
+      { q: "Initiative in combat should be...", a: {
+        Engineer: "A precise system that rewards tactical play.",
+        Freeform: "Loose—we go in whatever order makes sense.",
+        Simulationist: "Based on what's plausible given the situation.",
+        Procedural: "A clear, repeatable turn structure everyone follows.",
+        Storyteller: "Whatever creates the most dramatic pacing."
+      }},
+      { q: "After a great session, you feel best when...", a: {
+        Engineer: "The mechanical challenges worked perfectly.",
+        Freeform: "Everyone surprised themselves and had fun.",
+        Simulationist: "The world felt real and alive.",
+        Procedural: "The procedures generated emergent stories.",
+        Storyteller: "Players were moved by what their characters experienced."
+      }},
+    ],
+    index: 0,
+    answers: [],
+    finished: false,
+    scores: {},
+    sortable: null,
+    chart: null,
+
+    init() {
+      this.loadQuestion();
+      this.$watch('index', () => this.loadQuestion());
+      this.$watch('finished', (v) => { if (v) this.$nextTick(() => this.drawChart()); });
+    },
+
+    shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    },
+
+    loadQuestion() {
+      const saved = this.answers[this.index];
+      const q = this.questions[this.index];
+      let order;
+      if (saved) {
+        order = saved.map(domain => ({ domain, text: q.a[domain] }));
+      } else {
+        order = this.shuffle(this.domains.map(d => ({ domain: d, text: q.a[d] })));
+      }
+      this.$nextTick(() => this.renderList(order));
+    },
+
+    renderList(order) {
+      const ul = this.$refs.list;
+      if (!ul) return;
+      ul.innerHTML = '';
+      order.forEach(item => {
+        const li = document.createElement('li');
+        li.className = 'answer';
+        li.dataset.domain = item.domain;
+
+        const rank = document.createElement('div');
+        rank.className = 'rank';
+        rank.textContent = this.emojis[item.domain];
+
+        const text = document.createElement('div');
+        text.className = 'answer-text';
+        text.textContent = item.text;
+
+        li.appendChild(rank);
+        li.appendChild(text);
+        ul.appendChild(li);
+      });
+      this.initSortable();
+    },
+
+    initSortable() {
+      if (this.sortable) this.sortable.destroy();
+      if (!this.$refs.list) return;
+      this.sortable = Sortable.create(this.$refs.list, { animation: 150 });
+    },
+
+    saveCurrent() {
+      if (!this.$refs.list) return;
+      this.answers[this.index] = Array.from(this.$refs.list.children).map(el => el.dataset.domain);
+    },
+
+    next() {
+      this.saveCurrent();
+      if (this.index === this.questions.length - 1) {
+        this.computeScores();
+        this.finished = true;
+      } else {
+        this.index++;
+      }
+    },
+
+    prev() {
+      this.saveCurrent();
+      if (this.index > 0) this.index--;
+    },
+
+    computeScores() {
+      const totals = {};
+      this.domains.forEach(d => totals[d] = 0);
+      this.answers.forEach(order => {
+        order.forEach((domain, i) => {
+          totals[domain] += (5 - i);
+        });
+      });
+      this.scores = totals;
+    },
+
+    drawChart() {
+      if (this.chart) this.chart.destroy();
+      const ctx = this.$refs.chart.getContext('2d');
+      this.chart = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: this.domains.map(d => `${this.emojis[d]} ${d}`),
+          datasets: [{
+            label: 'Your GM Profile',
+            data: this.domains.map(d => this.scores[d]),
+            backgroundColor: 'rgba(233, 69, 96, 0.25)',
+            borderColor: 'rgba(233, 69, 96, 1)',
+            borderWidth: 2,
+            pointBackgroundColor: 'rgba(233, 69, 96, 1)',
+            pointRadius: 4,
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            r: {
+              min: 0,
+              max: 75,
+              ticks: { color: '#9a9ab0', backdropColor: 'transparent', stepSize: 15 },
+              grid: { color: '#3a3a5c' },
+              angleLines: { color: '#3a3a5c' },
+              pointLabels: { color: '#eaeaea', font: { size: 13 } }
+            }
+          },
+          plugins: { legend: { labels: { color: '#eaeaea' } } }
+        }
+      });
+    },
+
+    restart() {
+      this.index = 0;
+      this.answers = [];
+      this.scores = {};
+      this.finished = false;
+      this.loadQuestion();
+    }
+  }
+}
+</script>
+</body>
+</html>
