@@ -286,6 +286,7 @@ function quiz() {
       }},
     ],
     index: 0,
+    rankings: [7,5,3,1,0],
     answers: [],
     finished: false,
     scores: {},
@@ -374,7 +375,7 @@ function quiz() {
       this.domains.forEach(d => totals[d] = 0);
       this.answers.forEach(order => {
         order.forEach((domain, i) => {
-          totals[domain] += (5 - i);
+          totals[domain] += this.rankings[i];
         });
       });
       this.scores = totals;
@@ -402,8 +403,8 @@ function quiz() {
           scales: {
             r: {
               min: 0,
-              max: 75,
-              ticks: { color: '#9a9ab0', backdropColor: 'transparent', stepSize: 15 },
+              max: 100,
+              ticks: { color: '#9a9ab0', backdropColor: 'transparent', stepSize: 25 },
               grid: { color: '#3a3a5c' },
               angleLines: { color: '#3a3a5c' },
               pointLabels: { color: '#eaeaea', font: { size: 13 } }
